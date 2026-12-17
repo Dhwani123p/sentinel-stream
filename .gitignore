@@ -9,3 +9,4 @@ data/*
 artifacts/
 mlruns/
 *.egg-info/
+.DS_Store
