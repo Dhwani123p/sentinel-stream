@@ -54,17 +54,72 @@ def fit_lgbm(X: Any, y: Any, Xv: Any, yv: Any, seed: int = 42) -> Any:
     return model
 
 
-def pick_thresholds(yv: Any, sv: Any, max_review_rate: float = 0.02) -> dict[str, float]:
-    """t_review: lowest score that keeps REVIEW+BLOCK <= max_review_rate of traffic.
-    t_block: lowest score with >= 90% precision on validation (else top 0.1%)."""
+def pick_thresholds(yv: Any, sv: Any, review_min_precision: float = 0.5,
+                    block_min_precision: float = 0.9,
+                    max_review_rate: float = 0.02) -> dict[str, float]:
+    """Thresholds from the validation PR curve.
+
+    t_review: lowest score whose flagged set (REVIEW+BLOCK) has precision >=
+      review_min_precision, raised if needed so flagged volume stays <=
+      max_review_rate of traffic (spec §9: the 2% is a cap, not a target).
+    t_block: lowest score with precision >= block_min_precision, never below t_review.
+    """
     import numpy as np
     from sklearn.metrics import precision_recall_curve
 
-    t_review = float(np.quantile(sv, 1 - max_review_rate))
+    sv = np.asarray(sv)
     prec, _, thr = precision_recall_curve(yv, sv)
-    ok = np.where(prec[:-1] >= 0.9)[0]
-    t_block = float(thr[ok[0]]) if len(ok) else float(np.quantile(sv, 0.999))
+
+    def lowest_with_precision(p: float) -> float | None:
+        ok = np.where(prec[:-1] >= p)[0]
+        return float(thr[ok[0]]) if len(ok) else None
+
+    cap = float(np.quantile(sv, 1 - max_review_rate))
+    t_review = max(lowest_with_precision(review_min_precision) or cap, cap)
+    t_block = lowest_with_precision(block_min_precision)
+    if t_block is None:
+        t_block = float(np.quantile(sv, 0.999))
     return {"t_review": t_review, "t_block": max(t_block, t_review)}
+
+
+def threshold_report(y: Any, s: Any, th: dict[str, float]) -> dict[str, float]:
+    """Operating point on a held-out set: traffic share and quality per action."""
+    import numpy as np
+
+    y, s = np.asarray(y), np.asarray(s)
+    flagged, blocked = s >= th["t_review"], s >= th["t_block"]
+    n_pos = max(1, int(y.sum()))
+    return {
+        "flagged_rate": float(flagged.mean()),
+        "block_rate": float(blocked.mean()),
+        "flagged_precision": float(y[flagged].mean()) if flagged.any() else 0.0,
+        "flagged_recall": float(y[flagged].sum() / n_pos),
+        "block_precision": float(y[blocked].mean()) if blocked.any() else 0.0,
+        "block_recall": float(y[blocked].sum() / n_pos),
+    }
+
+
+def onnx_parity(model_dir: Path, X: Any, ref_scores: Any,
+                th: dict[str, float]) -> dict[str, float]:
+    """Score X through the scorer's own ONNX loader and compare with LightGBM."""
+    import numpy as np
+
+    from scorer.core import Policy
+    from scorer.model import OnnxModel
+
+    onnx_scores = np.asarray(OnnxModel(model_dir).predict(X.values.tolist()))
+    ref = np.asarray(ref_scores)
+    diff = np.abs(onnx_scores - ref)
+    pol = Policy(th["t_review"], th["t_block"])
+    actions_differ = sum(pol.action(a) != pol.action(b) for a, b in zip(onnx_scores, ref,
+                                                                         strict=True))
+    return {
+        "rows": int(len(ref)),
+        "max_abs_diff": float(diff.max()),
+        "p99_abs_diff": float(np.quantile(diff, 0.99)),
+        "rows_diff_gt_1e-4": int((diff > 1e-4).sum()),
+        "action_mismatches": int(actions_differ),
+    }
 
 
 def export_onnx(model: Any, n_features: int, path: Path) -> None:
@@ -118,13 +173,15 @@ def main(argv: list[str] | None = None) -> None:
     # (c) LightGBM, all features + ablation on stateless features only
     t0 = time.time()
     full = fit_lgbm(tr[names], y_tr, va[names], y_va)
-    report["lightgbm"] = evaluate(y_te, full.predict_proba(te[names])[:, 1])
+    s_te = full.predict_proba(te[names])[:, 1]
+    report["lightgbm"] = evaluate(y_te, s_te)
     report["lightgbm"]["train_secs"] = round(time.time() - t0, 1)
     base = fit_lgbm(tr[stateless], y_tr, va[stateless], y_va)
     report["ablation_stateless_lightgbm"] = evaluate(y_te, base.predict_proba(te[stateless])[:, 1])
 
     thresholds = pick_thresholds(y_va, full.predict_proba(va[names])[:, 1])
     report["thresholds"] = thresholds
+    report["operating_point_test"] = threshold_report(y_te, s_te, thresholds)
     report["feature_importance"] = dict(sorted(
         zip(names, map(int, full.booster_.feature_importance("gain")), strict=True),
         key=lambda kv: -kv[1]))
@@ -134,6 +191,10 @@ def main(argv: list[str] | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
     export_onnx(full, len(names), out / "model.onnx")
     (out / "meta.json").write_text(json.dumps({"version": version, "feature_names": names}))
+    parity = onnx_parity(out, te[names], s_te, thresholds)
+    report["onnx_parity_test"] = parity
+    if parity["action_mismatches"] > 0.001 * parity["rows"]:
+        raise SystemExit(f"ONNX export disagrees with LightGBM: {parity}")
     (args.out / "thresholds.json").write_text(json.dumps(thresholds, indent=2))
     (args.out / "report.json").write_text(json.dumps(report, indent=2))
 
