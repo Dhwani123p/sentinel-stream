@@ -1,0 +1,43 @@
+# Hard rules evaluated before the model. All conditions in `when` are ANDed.
+# Missing feature values (unknown history) never satisfy a condition.
+# The final action is the most severe of (rule actions, model action).
+#
+# Note: in Sparkov data the merchant location is random within ~1 degree of the
+# cardholder, so short gaps between transactions can imply high speeds on legit
+# traffic. The distance guard keeps the impossible-travel rule honest.
+
+rules:
+  - name: impossible_travel
+    action: REVIEW
+    when:
+      - {feature: implied_speed_kmh, op: ">", value: 900}
+      - {feature: km_from_last_txn, op: ">", value: 500}
+
+  - name: card_testing_burst
+    action: BLOCK
+    when:
+      - {feature: txn_count_1m, op: ">=", value: 8}
+      - {feature: amount, op: "<", value: 100}
+
+  - name: card_testing_velocity
+    action: REVIEW
+    when:
+      - {feature: txn_count_10m, op: ">=", value: 10}
+
+  - name: large_amount_new_category
+    action: REVIEW
+    when:
+      - {feature: category_is_new_for_card, op: "==", value: 1}
+      - {feature: amt_zscore, op: ">", value: 6}
+
+  - name: merchant_card_spray
+    action: REVIEW
+    when:
+      - {feature: merchant_distinct_cards_10m, op: ">=", value: 15}
+
+policy:
+  # Placeholders until thresholds are fitted on the validation PR curve
+  # (spec §9: REVIEW volume <= 2% of traffic). training/train.py writes the
+  # fitted values to artifacts/thresholds.json; the scorer prefers that file.
+  t_review: 0.5
+  t_block: 0.9

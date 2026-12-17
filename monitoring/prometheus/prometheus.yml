@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # Scorer replicas are discovered through Docker's DNS (one A record per replica).
+  - job_name: scorer
+    dns_sd_configs:
+      - names: [scorer]
+        type: A
+        port: 9100
+
+  - job_name: feature-worker
+    static_configs:
+      - targets: ["feature-worker:9101"]
+
+  - job_name: scorer-api
+    static_configs:
+      - targets: ["scorer-api:8000"]

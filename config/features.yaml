@@ -1,0 +1,76 @@
+# Single source of truth for feature definitions.
+#
+# The ORDER of `features` is the model input order. Both the offline pipeline
+# (training/build_features.py) and the online scorer build vectors from this list,
+# and tests/unit/test_features.py asserts the code produces exactly these names.
+#
+# Serving semantics (see docs/adr/0002-snapshot-features.md):
+#   - "state" features are aggregates as of the card's / merchant's PREVIOUS
+#     transaction (inclusive). The stream worker stores these snapshots in Redis.
+#   - "request" features combine that snapshot with the current transaction
+#     at scoring time (distance from last txn, z-score, ...).
+#   - "stateless" features come from the current transaction only.
+# Offline replays the exact same code, so offline == online whenever the
+# snapshot is fresh.
+
+version: 1
+
+windows_ms:
+  1m: 60000
+  10m: 600000
+  1h: 3600000
+  24h: 86400000
+  7d: 604800000
+
+home:
+  first_n: 5          # home = modal location of the first N transactions
+  grid_deg: 0.1       # locations are snapped to this grid before taking the mode
+
+night_hours: [22, 23, 0, 1, 2, 3, 4, 5]
+
+min_elapsed_secs_for_speed: 60   # floor on elapsed time when computing implied speed
+
+# Sparkov categories; category_idx = position in this list, -1 if unknown.
+categories:
+  - entertainment
+  - food_dining
+  - gas_transport
+  - grocery_net
+  - grocery_pos
+  - health_fitness
+  - home
+  - kids_pets
+  - misc_net
+  - misc_pos
+  - personal_care
+  - shopping_net
+  - shopping_pos
+  - travel
+
+features:
+  # --- streaming: card state ---
+  - {name: txn_count_1m,             key: card,     kind: state,     group: streaming}
+  - {name: txn_count_10m,            key: card,     kind: state,     group: streaming}
+  - {name: txn_count_1h,             key: card,     kind: state,     group: streaming}
+  - {name: txn_count_24h,            key: card,     kind: state,     group: streaming}
+  - {name: amt_sum_1h,               key: card,     kind: state,     group: streaming}
+  - {name: amt_sum_24h,              key: card,     kind: state,     group: streaming}
+  - {name: amt_mean_7d,              key: card,     kind: state,     group: streaming}
+  - {name: amt_std_7d,               key: card,     kind: state,     group: streaming}
+  - {name: distinct_merchants_1h,    key: card,     kind: state,     group: streaming}
+  # --- streaming: card state combined with current txn ---
+  - {name: amt_zscore,               key: card,     kind: request,   group: streaming}
+  - {name: secs_since_last_txn,      key: card,     kind: request,   group: streaming}
+  - {name: km_from_last_txn,         key: card,     kind: request,   group: streaming}
+  - {name: implied_speed_kmh,        key: card,     kind: request,   group: streaming}
+  - {name: km_from_home,             key: card,     kind: request,   group: streaming}
+  - {name: category_is_new_for_card, key: card,     kind: request,   group: streaming}
+  # --- streaming: merchant state ---
+  - {name: merchant_txn_count_10m,       key: merchant, kind: state, group: streaming}
+  - {name: merchant_distinct_cards_10m,  key: merchant, kind: state, group: streaming}
+  # --- stateless context ---
+  - {name: amount,                   key: none,     kind: stateless, group: stateless}
+  - {name: category_idx,             key: none,     kind: stateless, group: stateless}
+  - {name: hour_of_day,              key: none,     kind: stateless, group: stateless}
+  - {name: is_night,                 key: none,     kind: stateless, group: stateless}
+  - {name: age_at_txn,               key: none,     kind: stateless, group: stateless}

@@ -1,0 +1,17 @@
+{
+  "type": "record",
+  "name": "Decision",
+  "namespace": "sentinel",
+  "fields": [
+    {"name": "trans_num",        "type": "string"},
+    {"name": "card_id",          "type": "string"},
+    {"name": "score",            "type": "double"},
+    {"name": "challenger_score", "type": ["null", "double"], "default": null},
+    {"name": "action",           "type": {"type": "enum", "name": "Action", "symbols": ["APPROVE", "REVIEW", "BLOCK"]}},
+    {"name": "rules_fired",      "type": {"type": "array", "items": "string"}},
+    {"name": "model_version",    "type": "string"},
+    {"name": "feature_staleness_ms", "type": "long"},
+    {"name": "decision_time",    "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "degraded", "type": "boolean", "default": false, "doc": "True when online features were unavailable and the scorer fell back to rules + stateless features."}
+  ]
+}

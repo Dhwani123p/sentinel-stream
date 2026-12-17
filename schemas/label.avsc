@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "Label",
+  "namespace": "sentinel",
+  "fields": [
+    {"name": "trans_num",  "type": "string"},
+    {"name": "is_fraud",   "type": "boolean"},
+    {"name": "label_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "source",     "type": {"type": "enum", "name": "LabelSource", "symbols": ["CHARGEBACK", "ANALYST"]}}
+  ]
+}

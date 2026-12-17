@@ -1,0 +1,20 @@
+{
+  "type": "record",
+  "name": "Transaction",
+  "namespace": "sentinel",
+  "fields": [
+    {"name": "trans_num",  "type": "string"},
+    {"name": "card_id",    "type": "string"},
+    {"name": "merchant",   "type": "string"},
+    {"name": "category",   "type": "string"},
+    {"name": "amount",     "type": "double"},
+    {"name": "lat",        "type": "double"},
+    {"name": "lon",        "type": "double"},
+    {"name": "merch_lat",  "type": "double"},
+    {"name": "merch_lon",  "type": "double"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "ingest_time","type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "injected_pattern", "type": ["null", "string"], "default": null},
+    {"name": "dob", "type": ["null", "string"], "default": null, "doc": "Cardholder date of birth (YYYY-MM-DD). Added to the v1 spec so age_at_txn can be computed online."}
+  ]
+}
