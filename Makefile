@@ -1,4 +1,4 @@
-.PHONY: setup test lint up obs app down generate dry-run features train
+.PHONY: setup test lint up obs app flink down generate dry-run features train parity
 
 setup:
 	uv sync --python 3.12 --extra dev --extra stream --extra train
@@ -18,8 +18,11 @@ obs:
 app:
 	docker compose --profile app up -d --build
 
+flink:
+	docker compose --profile flink up -d --build
+
 down:
-	docker compose --profile obs --profile app down
+	docker compose --profile obs --profile app --profile flink --profile pyworker down
 
 dry-run:
 	uv run python -m generator --data data/fraudTest.csv --dry-run --limit 20 \
@@ -35,3 +38,8 @@ features:
 
 train:
 	uv run python -m training.train --features data/features.parquet --out artifacts
+
+parity:
+	uv run python -m tests.integration.flink_parity --data data/sample.csv \
+		--inject card_testing,account_takeover,impossible_travel,merchant_compromise \
+		--inject-every-min 60

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import csv
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+UTC = timezone.utc
 
 def parse_time_ms(s: str) -> int:
     # trans_date_trans_time is naive local time; we treat it as UTC everywhere

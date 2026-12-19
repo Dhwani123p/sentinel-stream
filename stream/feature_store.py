@@ -51,9 +51,8 @@ class RedisFeatureStore:
     def write(self, card_id: str, card_snap: dict[str, Any], merchant: str,
               merch_snap: dict[str, Any], pipe: Any = None) -> None:
         p = pipe if pipe is not None else self.r.pipeline(transaction=False)
-        for key, snap in ((card_key(card_id), card_snap), (merchant_key(merchant), merch_snap)):
-            # Lua keeps cur->prev rotation atomic per key.
-            p.eval(_ROTATE_LUA, 1, key, json.dumps(snap, separators=(",", ":")), TTL_SECONDS)
+        write_snapshot(p, card_key(card_id), card_snap)
+        write_snapshot(p, merchant_key(merchant), merch_snap)
         if pipe is None:
             p.execute()
 
@@ -77,10 +76,24 @@ class RedisFeatureStore:
         return out
 
 
+def write_snapshot(client: Any, key: str, snap: dict[str, Any]) -> None:
+    """Atomic, replay-safe cur->prev rotation (client may be a pipeline).
+
+    `tn` records which transaction `cur` belongs to. Writing the same
+    transaction again (at-least-once retries, Flink replay after a checkpoint
+    restore) only overwrites `cur` and never shifts it into `prev`."""
+    client.eval(_ROTATE_LUA, 1, key, json.dumps(snap, separators=(",", ":")),
+                TTL_SECONDS, str(snap.get("last_trans_num", "")))
+
+
+# KEYS[1]=hash  ARGV[1]=snapshot json  ARGV[2]=ttl  ARGV[3]=trans_num of snapshot
 _ROTATE_LUA = """
-local cur = redis.call('HGET', KEYS[1], 'cur')
-if cur then redis.call('HSET', KEYS[1], 'prev', cur) end
-redis.call('HSET', KEYS[1], 'cur', ARGV[1])
+local tn = redis.call('HGET', KEYS[1], 'tn')
+if tn ~= ARGV[3] then
+  local cur = redis.call('HGET', KEYS[1], 'cur')
+  if cur then redis.call('HSET', KEYS[1], 'prev', cur) end
+end
+redis.call('HSET', KEYS[1], 'cur', ARGV[1], 'tn', ARGV[3])
 redis.call('EXPIRE', KEYS[1], ARGV[2])
 return 1
 """

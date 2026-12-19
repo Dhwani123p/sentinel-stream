@@ -37,4 +37,7 @@ either version. That is training/serving skew, and it breaks goal G5.
   reported.
 - Merchant features need events grouped by merchant, but `transactions` is
   partitioned by card. The Python worker is correct only as a single instance.
-  The Flink job must re-key by merchant (`keyBy(merchant)`).
+  The Flink job re-keys by merchant (`keyBy(merchant)`), so a merchant's events
+  arrive from every partition out of event order. `MerchantState` is therefore
+  order-insensitive: window counts are commutative, so it keeps events sorted
+  and anchors the window at the newest event seen (2026-12-18).

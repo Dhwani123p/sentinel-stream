@@ -4,12 +4,13 @@ feature vector. Pure function: used unchanged offline and online."""
 from __future__ import annotations
 
 import math
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from featurelib.config import FeatureConfig, load_feature_config
 from featurelib.geo import haversine_km
 
+UTC = timezone.utc
 NAN = float("nan")
 
 

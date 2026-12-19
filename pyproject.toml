@@ -2,7 +2,7 @@
 name = "sentinel-stream"
 version = "0.1.0"
 description = "Real-time fraud detection pipeline: Kafka + stateful streaming features + ONNX scoring"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.10,<3.13"
 dependencies = [
     "pyyaml>=6.0",
 ]
@@ -43,11 +43,11 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["featurelib", "generator", "stream", "scorer", "sink", "training"]
+packages = ["featurelib", "generator", "stream", "scorer", "sink", "training", "flink_jobs"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -58,5 +58,5 @@ markers = ["integration: needs docker services"]
 addopts = "-m 'not integration'"
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 ignore_missing_imports = true

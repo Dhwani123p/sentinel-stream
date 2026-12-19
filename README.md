@@ -15,7 +15,8 @@ Redis online store, rules + ONNX model scoring, idempotent decision sink.
 | Scorer consumer (batching, DLQ, degraded mode, champion/challenger hooks) + FastAPI | done |
 | Decision sink → Postgres, idempotent on `trans_num` | done |
 | Offline features + training (LR, LightGBM, ablation, thresholds, ONNX) | written, **not yet run on the real dataset** |
-| Flink job, Schema Registry wiring, MinIO/MLflow, Grafana dashboards, chaos suite, load tests | not started |
+| Flink feature job (PyFlink 1.20) with S3 checkpoints, exactly-once `features` sink | done, 100% parity, survives TaskManager kill |
+| Schema Registry wiring, MLflow, Grafana dashboards, chaos suite, load tests | not started |
 
 ## Quick start
 
@@ -23,12 +24,12 @@ Redis online store, rules + ONNX model scoring, idempotent decision sink.
 make setup        # uv, Python 3.12, all extras
 make test         # unit + parity tests
 docker compose up -d   # Kafka x3, Redis, Postgres (Postgres on host port 5433)
+docker compose --profile flink up -d --build   # S3 store, Flink, feature job
 ```
 
 Run the pipeline from the host:
 
 ```bash
-uv run python -m stream.feature_worker &
 uv run python -m scorer.service &
 uv run python -m sink.decision_sink &
 uv run python -m generator --data data/fraudTest.csv --rate 3000 \
@@ -38,9 +39,9 @@ uv run python -m generator --data data/fraudTest.csv --rate 3000 \
 Dataset: download "Credit Card Transactions Fraud Detection Dataset" (Sparkov) from
 Kaggle into `data/` (`fraudTrain.csv`, `fraudTest.csv`).
 
-**Docker memory:** the full stack needs Docker Desktop set to at least 8 GB. With
-about 2 GB, a broker gets OOM-killed. `KAFKA_HEAP_OPTS="-Xms320m -Xmx320m"` lets
-the core stack run in a small VM.
+**Docker memory:** the full stack needs at least 8 GB and 4 CPUs for the Docker VM.
+With Colima: `colima stop && colima start --cpu 4 --memory 8`. With about 2 GB, a
+broker gets OOM-killed.
 
 ## Design notes
 
